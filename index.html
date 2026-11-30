@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D First-Person History Shooting Range</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+        <link rel="stylesheet" href="./styles.css">
+
+    <!-- ES Module Import Map for Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <!-- Fullscreen 3D Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Center Screen Crosshair -->
+    <div id="crosshair">
+        <div class="reticle-ring w-full h-full rounded-full border-2 border-white/85 flex items-center justify-center shadow-sm">
+            <div class="w-1.5 h-1.5 rounded-full bg-red-500 shadow-[0_0_6px_#ef4444]"></div>
+        </div>
+    </div>
+
+    <!-- Minimal Top-Left & Top-Right Liquid Glass HUD -->
+    <div class="fixed top-4 left-4 right-4 z-20 flex items-start justify-between pointer-events-none gap-3">
+        <!-- Left Stats Pill -->
+        <div class="liquid-glass rounded-2xl px-5 py-3.5 flex items-center gap-5 sm:gap-8 text-white">
+            <div>
+                <div class="text-xs sm:text-sm font-bold uppercase tracking-widest text-amber-300/90">Score</div>
+                <div id="hud-score" class="text-3xl sm:text-4xl font-black leading-tight tabular-nums">0</div>
+            </div>
+            <div class="h-10 w-px bg-white/15"></div>
+            <div>
+                <div class="text-xs sm:text-sm font-bold uppercase tracking-widest text-emerald-300/90">Streak</div>
+                <div id="hud-streak" class="text-3xl sm:text-4xl font-black text-emerald-400 leading-tight tabular-nums">0</div>
+            </div>
+            <div class="h-10 w-px bg-white/15 hidden sm:block"></div>
+            <div class="hidden sm:block">
+                <div class="text-xs sm:text-sm font-bold uppercase tracking-widest text-sky-300/90">Targets Hit</div>
+                <div id="hud-hits" class="text-3xl sm:text-4xl font-black text-sky-300 leading-tight tabular-nums">0</div>
+            </div>
+        </div>
+
+        <!-- Right Controls & Subtle Prompt -->
+        <div class="flex flex-col items-end gap-2.5">
+            <div class="flex items-center gap-2.5 pointer-events-auto">
+                <span id="hud-pool-badge" class="liquid-glass text-amber-300 text-sm sm:text-base font-bold px-3.5 py-2.5 rounded-xl hidden sm:inline-flex items-center">
+                    Built-in
+                </span>
+                <button id="btn-custom-toggle" class="liquid-glass hover:border-amber-400/60 text-white/95 hover:text-white text-sm sm:text-base font-bold px-4 py-2.5 rounded-xl transition cursor-pointer">
+                    Custom Q&A
+                </button>
+                <button id="btn-sound-toggle" class="liquid-glass hover:border-amber-400/60 text-white text-lg sm:text-xl px-4 py-2.5 rounded-xl transition cursor-pointer" title="Toggle Audio">
+                    🔊
+                </button>
+            </div>
+            <div id="hud-prompt" class="liquid-glass rounded-xl px-4 py-2 text-sm sm:text-base font-semibold text-white/90 text-right">
+                Aim & click to shoot a 3D target
+            </div>
+        </div>
+    </div>
+
+    <!-- Liquid Glass History Question Modal (Pops up when a 3D target is shot) -->
+    <div id="question-overlay" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-[3px]">
+        <div id="question-card" class="liquid-glass max-w-3xl w-full rounded-3xl p-7 sm:p-10 text-white animate-pop-in">
+            <!-- Header Badge -->
+            <div class="flex items-center justify-between gap-3 mb-4">
+                <span id="q-category" class="px-4 py-1.5 rounded-full text-sm sm:text-base font-bold uppercase tracking-wider bg-amber-400/20 text-amber-300 border border-amber-400/35">
+                    History Challenge
+                </span>
+                <span class="text-sm sm:text-base font-semibold text-white/70">
+                    Press <kbd class="px-2 py-0.5 rounded bg-white/15 text-white font-mono">1-4</kbd> or Click
+                </span>
+            </div>
+
+            <!-- Question Text -->
+            <h2 id="q-text" class="text-2xl sm:text-3xl md:text-4xl font-extrabold leading-snug text-white mb-7">
+                Question text appears here?
+            </h2>
+
+            <!-- 4 Multiple Choice Answer Buttons -->
+            <div id="q-options" class="grid grid-cols-1 gap-4">
+                <!-- Injected dynamically -->
+            </div>
+
+            <!-- Feedback Footer -->
+            <div id="q-feedback" class="mt-5 min-h-[32px] text-center text-lg sm:text-xl font-bold"></div>
+        </div>
+    </div>
+
+    <!-- Effortless Custom Q&A Modal / Editor -->
+    <div id="custom-drawer" class="hidden fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-slate-950/65 backdrop-blur-md">
+        <div class="liquid-glass max-w-5xl w-full max-h-[92vh] rounded-3xl p-5 sm:p-7 text-white flex flex-col overflow-hidden animate-pop-in">
+            <!-- Modal Header & Question Source Mode Switcher -->
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/15 shrink-0">
+                <div>
+                    <h3 class="text-xl sm:text-2xl font-black text-amber-300 tracking-tight">Custom Q&A Studio</h3>
+                    <p class="text-sm text-white/75">Create cards fast, paste text, or pick which questions appear in the range.</p>
+                </div>
+
+                <!-- Mode Selector: Built-in / Custom / Both -->
+                <div class="flex items-center gap-1.5 bg-slate-950/55 p-1.5 rounded-xl border border-white/15" role="group" aria-label="Question Mode">
+                    <button type="button" data-pool-mode="builtin" class="pool-mode-btn px-3.5 py-2 rounded-lg text-sm font-bold transition cursor-pointer">
+                        Built-in
+                    </button>
+                    <button type="button" data-pool-mode="custom" class="pool-mode-btn px-3.5 py-2 rounded-lg text-sm font-bold transition cursor-pointer">
+                        Custom Q&A
+                    </button>
+                    <button type="button" data-pool-mode="both" class="pool-mode-btn px-3.5 py-2 rounded-lg text-sm font-bold transition cursor-pointer">
+                        Both Mixed
+                    </button>
+                </div>
+
+                <button id="btn-custom-close" type="button" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-base font-bold cursor-pointer" title="Close (Esc)">✕</button>
+            </div>
+
+            <!-- 1. One-Line Quick Add Bar -->
+            <div class="mt-4 shrink-0">
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <label for="quick-add-input" class="text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-300/90">
+                        Quick Add Line (Enter to Add)
+                    </label>
+                    <span class="text-xs text-white/60 hidden md:inline">
+                        Format: <code class="text-amber-200/90">Question | Opt A | Opt B | Opt C | Opt D | Correct (A-D)</code>
+                    </span>
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <input
+                        id="quick-add-input"
+                        type="text"
+                        placeholder="Who won at Bạch Đằng in 938? | Ngô Quyền | Trần Hưng Đạo | Lê Lợi | Quang Trung | A"
+                        class="flex-1 rounded-xl bg-slate-950/75 border border-white/20 focus:border-amber-400 focus:outline-none px-4 py-3 text-sm sm:text-base text-white placeholder:text-white/35"
+                    />
+                    <button id="btn-quick-add" type="button" class="px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm sm:text-base font-extrabold shrink-0 transition cursor-pointer">
+                        + Add
+                    </button>
+                </div>
+            </div>
+
+            <!-- Sub-tabs: Visual Card Form vs Bulk Paste Text -->
+            <div class="flex items-center gap-2.5 mt-4 mb-3 shrink-0">
+                <button id="tab-visual-form" type="button" class="px-4 py-2 rounded-xl text-sm font-extrabold bg-white/20 text-amber-300 border border-amber-400/40 cursor-pointer">
+                    Visual Card Form
+                </button>
+                <button id="tab-bulk-paste" type="button" class="px-4 py-2 rounded-xl text-sm font-bold bg-white/5 hover:bg-white/15 text-white/75 border border-white/10 cursor-pointer">
+                    Bulk Paste Text
+                </button>
+            </div>
+
+            <!-- Main Scrollable Body -->
+            <div class="flex-1 overflow-y-auto glass-scroll pr-1 space-y-4">
+                <!-- 2 & 3A. Structured Visual Card Form -->
+                <div id="panel-visual-form" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    <div class="lg:col-span-6 bg-slate-950/45 border border-white/15 rounded-2xl p-4 sm:p-5 space-y-3.5">
+                        <div class="flex items-center justify-between">
+                            <span id="form-mode-label" class="text-sm font-extrabold uppercase tracking-wider text-sky-300">New Question Card</span>
+                            <button id="btn-cancel-edit" type="button" class="hidden text-sm font-semibold text-rose-300 hover:text-rose-200 cursor-pointer">
+                                Cancel Edit
+                            </button>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs sm:text-sm font-semibold text-white/80 mb-1.5">Question Prompt</label>
+                            <input id="form-question" type="text" placeholder="Enter your history question..." class="w-full rounded-xl bg-slate-950/80 border border-white/20 focus:border-amber-400 focus:outline-none px-3.5 py-2.5 text-sm sm:text-base text-white" />
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <!-- Choice A -->
+                            <div class="flex items-center gap-2.5 bg-white/5 border border-white/10 rounded-xl px-3 py-2">
+                                <input type="radio" name="correct-choice" value="0" checked class="accent-amber-400 w-4 h-4 cursor-pointer" title="Mark A as correct" />
+                                <span class="text-sm font-black text-amber-300">A</span>
+                                <input id="form-opt-0" type="text" placeholder="Option A" class="w-full bg-transparent focus:outline-none text-sm sm:text-base text-white" />
+                            </div>
+                            <!-- Choice B -->
+                            <div class="flex items-center gap-2.5 bg-white/5 border border-white/10 rounded-xl px-3 py-2">
+                                <input type="radio" name="correct-choice" value="1" class="accent-amber-400 w-4 h-4 cursor-pointer" title="Mark B as correct" />
+                                <span class="text-sm font-black text-amber-300">B</span>
+                                <input id="form-opt-1" type="text" placeholder="Option B" class="w-full bg-transparent focus:outline-none text-sm sm:text-base text-white" />
+                            </div>
+                            <!-- Choice C -->
+                            <div class="flex items-center gap-2.5 bg-white/5 border border-white/10 rounded-xl px-3 py-2">
+                                <input type="radio" name="correct-choice" value="2" class="accent-amber-400 w-4 h-4 cursor-pointer" title="Mark C as correct" />
+                                <span class="text-sm font-black text-amber-300">C</span>
+                                <input id="form-opt-2" type="text" placeholder="Option C" class="w-full bg-transparent focus:outline-none text-sm sm:text-base text-white" />
+                            </div>
+                            <!-- Choice D -->
+                            <div class="flex items-center gap-2.5 bg-white/5 border border-white/10 rounded-xl px-3 py-2">
+                                <input type="radio" name="correct-choice" value="3" class="accent-amber-400 w-4 h-4 cursor-pointer" title="Mark D as correct" />
+                                <span class="text-sm font-black text-amber-300">D</span>
+                                <input id="form-opt-3" type="text" placeholder="Option D" class="w-full bg-transparent focus:outline-none text-sm sm:text-base text-white" />
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between gap-2 pt-1">
+                            <span class="text-xs text-white/65">Select the radio button beside the right answer.</span>
+                            <button id="btn-save-card" type="button" class="px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-sm font-extrabold transition cursor-pointer">
+                                Add Question
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 3B. Live Scrollable List of Custom Questions -->
+                    <div class="lg:col-span-6 bg-slate-950/45 border border-white/15 rounded-2xl p-4 sm:p-5 flex flex-col max-h-[320px]">
+                        <div class="flex items-center justify-between mb-2.5 shrink-0">
+                            <span class="text-sm font-extrabold uppercase tracking-wider text-emerald-300">
+                                Custom Cards (<span id="custom-count">0</span>)
+                            </span>
+                            <button id="btn-clear-custom" type="button" class="text-xs sm:text-sm font-bold text-rose-300 hover:text-rose-200 cursor-pointer">
+                                Clear Custom
+                            </button>
+                        </div>
+                        <div id="custom-card-list" class="flex-1 overflow-y-auto glass-scroll space-y-2.5 pr-1">
+                            <!-- Dynamically rendered custom question cards -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. Simple Bulk Paste / Import Panel -->
+                <div id="panel-bulk-paste" class="hidden bg-slate-950/45 border border-white/15 rounded-2xl p-4 sm:p-5 space-y-3">
+                    <div class="text-sm text-white/80 space-y-1">
+                        <p class="font-bold text-amber-300">Supported Paste Formats (one question per line):</p>
+                        <p class="font-mono text-xs text-white/75">Q: Who led the Bạch Đằng victory in 938? | A) Ngô Quyền | B) Lý Thường Kiệt | C) Trần Hưng Đạo | D) Quang Trung | Ans: A</p>
+                        <p class="font-mono text-xs text-white/75">Who founded the Later Lê Dynasty? -&gt; Lê Lợi, Nguyễn Huệ, Hồ Quý Ly, Gia Long</p>
+                    </div>
+                    <textarea id="bulk-paste-textarea" rows="5" placeholder="Paste your history questions here..." class="w-full rounded-xl bg-slate-950/80 border border-white/20 focus:border-amber-400 focus:outline-none p-3.5 text-sm text-white font-mono"></textarea>
+                    <div class="flex items-center justify-between gap-2">
+                        <button id="btn-insert-sample" type="button" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-sm font-semibold cursor-pointer">
+                            Insert Sample Lines
+                        </button>
+                        <button id="btn-import-bulk" type="button" class="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-extrabold cursor-pointer">
+                            Import Lines to Custom Q&A
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Status / Validation Banner + Action Footer -->
+            <div class="mt-4 pt-3.5 border-t border-white/15 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div id="custom-status" class="text-sm font-semibold text-emerald-300 min-h-[20px] flex-1"></div>
+                <div class="flex items-center gap-2.5">
+                    <button id="btn-reset-builtin" type="button" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-sm font-bold cursor-pointer">
+                        Reset Built-in
+                    </button>
+                    <button id="btn-save-and-play" type="button" class="px-6 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm sm:text-base font-black shadow-lg cursor-pointer">
+                        Save &amp; Play
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+        <script type="module" src="./app.js"></script>
+</body>
+</html>
